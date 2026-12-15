@@ -1,0 +1,28 @@
+# Perfil de TESTE: valida o motor sem abrir nenhum jogo.
+# Abra o Bloco de Notas e use os botões laterais do mouse e o F8.
+name = "Teste (Bloco de Notas)"
+processes = ["notepad.exe"]
+max_risk = "yellow"
+anticheat = "nenhum"
+
+[[bind]]
+note = "Lateral de trás vira Enter (troca 1:1, verde)"
+trigger = "mouse_x1"
+remap = "enter"
+
+[[bind]]
+note = "Lateral da frente digita 'ok' e Enter (sequência, amarelo)"
+trigger = "mouse_x2"
+sequence = [
+  { tap = "o" },
+  { tap = "k" },
+  { wait = 100 },
+  { tap = "enter" },
+]
+
+[[bind]]
+note = "F8 clica no centro da janela (clique posicionado, amarelo)"
+trigger = "f8"
+sequence = [
+  { click = "mouse_left", at = [0.5, 0.5] },
+]

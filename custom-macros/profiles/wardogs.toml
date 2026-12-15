@@ -1,0 +1,29 @@
+# WARDOGS (Steam · Bulkhead)
+#
+# Anti-cheat comportamental com machine learning. Guias de jogadores relatam que
+# qualquer coisa que clique pelo jogador conta como suspeita. Por isso este perfil
+# permite apenas macros VERDES (troca 1:1); o motor bloqueia as sequências.
+#
+# Só suba max_risk para "yellow" depois de confirmar no Discord oficial que a
+# macro de menu é permitida. A macro de construção com timing NÃO entra aqui.
+#
+# Executável confirmado em 2026-12-15 pela linha "Foco: ..." do log.
+name = "Wardogs"
+processes = ["wardogsclient-win64-shipping.exe"]
+max_risk = "green"
+anticheat = "Comportamental (ML/IA) da Bulkhead"
+
+[[bind]]
+note = "Exemplo verde: lateral de trás = tecla de interação"
+trigger = "mouse_x1"
+remap = "f"          # ajuste para a tecla que o jogo realmente usa
+enabled = false      # ligue depois de ajustar
+
+[[bind]]
+note = "Selecionar time no menu (amarelo; confirmar antes de liberar)"
+trigger = "mouse_x2"
+sequence = [
+  { click = "mouse_left", at = [0.30, 0.55] },  # botão do time (ajustar posição)
+  { wait = 150 },
+  { click = "mouse_left", at = [0.50, 0.90] },  # botão confirmar (ajustar posição)
+]
