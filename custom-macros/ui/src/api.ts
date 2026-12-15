@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { EngineStatus, PickResult, Profile, ProfileList, Validation } from "./types";
+import type { EngineStatus, OpenWindow, PickResult, Profile, ProfileList, Validation } from "./types";
 
 export const api = {
   status: () => invoke<EngineStatus | null>("engine_status"),
@@ -13,6 +13,7 @@ export const api = {
   save: (file: string | null, profile: Profile) => invoke<string>("save_profile", { file, profile }),
   remove: (file: string) => invoke<void>("delete_profile", { file }),
   openDir: () => invoke<void>("open_profiles_dir"),
+  windows: () => invoke<OpenWindow[]>("list_windows"),
 };
 
 export function errorText(e: unknown): string {

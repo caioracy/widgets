@@ -11,6 +11,8 @@ use macro_core::profile::{self, BindStatus, ProfileFile};
 use serde::Serialize;
 use tauri::Manager;
 
+mod windows_list;
+
 const ENGINE_EXE: &str = "macro-engine.exe";
 const ERROR_PIPE_BUSY: i32 = 231;
 
@@ -249,6 +251,11 @@ fn delete_profile(file: String) -> Result<(), String> {
 }
 
 #[tauri::command]
+fn list_windows() -> Vec<windows_list::OpenWindow> {
+    windows_list::list()
+}
+
+#[tauri::command]
 fn open_profiles_dir() -> Result<(), String> {
     let dir = find_profiles_dir()?;
     std::process::Command::new("explorer").arg(dir).spawn().map(|_| ()).map_err(|e| e.to_string())
@@ -277,6 +284,7 @@ pub fn run() {
             validate_profile,
             save_profile,
             delete_profile,
+            list_windows,
             open_profiles_dir,
         ])
         .run(tauri::generate_context!())

@@ -1,112 +1,87 @@
 import type { EngineStatus, ProfileEntry } from "../types";
-import { RiskBadge, Switch } from "./common";
+import { PlusIcon, Switch } from "./ui";
 
 interface Props {
   entries: ProfileEntry[];
   selected: string | null;
-  draftIsNew: boolean;
-  draftName: string;
-  dirty: boolean;
   status: EngineStatus | null | undefined;
   onSelect: (file: string) => void;
-  onNew: () => void;
+  onAddGame: () => void;
   onToggle: () => void;
   onStartEngine: () => void;
-  onOpenDir: () => void;
 }
 
 export function Sidebar(props: Props) {
   return (
     <aside className="sidebar">
       <div className="brand">
-        <span className="brand-dot" />
+        <span className="brand-mark" aria-hidden="true" />
         custom-macros
       </div>
 
-      <EngineCard status={props.status} onToggle={props.onToggle} onStart={props.onStartEngine} />
-
-      <div className="list-header">
-        <span>Perfis</span>
-        <button type="button" className="btn small" onClick={props.onNew}>
-          + Novo
-        </button>
-      </div>
-
-      <ul className="profile-list">
-        {props.draftIsNew && (
-          <li className="selected">
-            <button type="button">
-              <span className="entry-name">{props.draftName || "Novo perfil"}</span>
-              <span className="entry-sub">não salvo</span>
-            </button>
-          </li>
-        )}
+      <nav className="nav" aria-label="Jogos">
+        <div className="nav-label">Jogos</div>
         {props.entries.map((e) => {
-          const active = !!e.profile && props.status?.active_profile === e.profile.name;
-          const invalid = !!e.error || e.validation?.ok === false;
-          const isSelected = props.selected === e.file && !props.draftIsNew;
+          const name = e.profile?.name ?? e.file;
+          const inUse = !!e.profile && props.status?.enabled && props.status.active_profile === e.profile.name;
+          const broken = !!e.error || e.validation?.ok === false;
           return (
-            <li key={e.file} className={isSelected ? "selected" : ""}>
-              <button type="button" onClick={() => props.onSelect(e.file)}>
-                <span className="entry-name">
-                  {e.profile?.name ?? e.file}
-                  {isSelected && props.dirty && <span className="dirty-dot" title="Alterações não salvas" />}
-                </span>
-                <span className="entry-sub">
-                  {invalid ? <span className="warn-text">⚠ com erro</span> : e.profile?.processes.join(", ")}
-                </span>
-                <span className="entry-badges">
-                  {active && <span className="live-dot" title="Ativo agora" />}
-                  {e.profile && <RiskBadge risk={e.profile.max_risk} compact />}
-                </span>
-              </button>
-            </li>
+            <button
+              key={e.file}
+              type="button"
+              className={`nav-item${props.selected === e.file ? " selected" : ""}`}
+              aria-current={props.selected === e.file ? "page" : undefined}
+              onClick={() => props.onSelect(e.file)}
+            >
+              <span className="nav-text">{name}</span>
+              {broken && <span className="nav-warn" title="Este arquivo tem um erro">!</span>}
+              {inUse && <span className="in-use-dot" title="Em uso agora" />}
+            </button>
           );
         })}
-      </ul>
-
-      <footer className="sidebar-footer">
-        <button type="button" className="btn ghost small" onClick={props.onOpenDir}>
-          Abrir pasta de perfis
+        <button type="button" className="nav-item add" onClick={props.onAddGame}>
+          <PlusIcon /> Adicionar jogo
         </button>
-      </footer>
+      </nav>
+
+      <EngineStatusCard status={props.status} onToggle={props.onToggle} onStart={props.onStartEngine} />
     </aside>
   );
 }
 
-function EngineCard(props: { status: EngineStatus | null | undefined; onToggle: () => void; onStart: () => void }) {
+function EngineStatusCard(props: { status: EngineStatus | null | undefined; onToggle: () => void; onStart: () => void }) {
   const s = props.status;
-  if (s === undefined) return <div className="engine-card">Conectando ao motor…</div>;
-  if (s === null)
+  if (s === undefined) return <div className="engine-status muted small">Conectando…</div>;
+  if (s === null) {
     return (
-      <div className="engine-card stopped">
-        <div className="engine-line">
-          <span className="state-dot off" />
-          <strong>Motor parado</strong>
+      <div className="engine-status">
+        <div className="engine-row">
+          <span className="status-dot off" />
+          <span className="engine-title">Macros paradas</span>
         </div>
-        <p className="muted">As macros só funcionam com o motor rodando.</p>
-        <button type="button" className="btn primary small" onClick={props.onStart}>
-          Iniciar motor
+        <p className="engine-detail">O motor não está rodando.</p>
+        <button type="button" className="button primary small full" onClick={props.onStart}>
+          Iniciar
         </button>
       </div>
     );
-  const state = !s.enabled ? "off" : s.active_profile ? "active" : "idle";
+  }
   return (
-    <div className={`engine-card ${state}`}>
-      <div className="engine-line">
-        <span className={`state-dot ${state}`} />
-        <strong>{s.enabled ? "Macros ligadas" : "Macros desligadas"}</strong>
-        <div className="spacer" />
-        <Switch checked={s.enabled} onChange={props.onToggle} label="Ligar/desligar macros (Ctrl+Alt+F12)" />
+    <div className="engine-status">
+      <div className="engine-row">
+        <span className={`status-dot ${!s.enabled ? "off" : s.active_profile ? "on" : "idle"}`} />
+        <span className="engine-title">{s.enabled ? "Macros ligadas" : "Macros desligadas"}</span>
+        <Switch checked={s.enabled} onChange={props.onToggle} label="Ligar ou desligar as macros" />
       </div>
-      <p className="muted">
-        {s.active_profile ? (
-          <>
-            Perfil ativo: <strong>{s.active_profile}</strong>
-          </>
-        ) : (
-          "Nenhum perfil ativo agora"
-        )}
+      <p className="engine-detail">
+        {!s.enabled
+          ? "Nenhum atalho funciona agora."
+          : s.active_profile
+            ? `Em uso: ${s.active_profile}`
+            : "Aguardando um jogo abrir."}
+      </p>
+      <p className="engine-shortcut">
+        <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>F12</kbd> liga e desliga
       </p>
     </div>
   );

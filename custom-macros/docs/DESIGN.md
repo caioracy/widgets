@@ -1,6 +1,6 @@
 # custom-macros — Documento de design
 
-> Status: fase 3 (editor) implementada · Atualizado em 2026-12-15
+> Status: fase 3 (editor, já com a interface redesenhada) implementada · Atualizado em 2026-12-15
 
 ## 1. Objetivo
 
@@ -30,8 +30,8 @@ App para Windows que personaliza mouse e teclado **por jogo**, com perfis pronto
 ┌──────────────────────────────┐  \\.\pipe\custom-macros-engine ┌──────────────────────┐
 │ MOTOR  (Rust, sempre ativo)  │ ◄──────────────────────────► │ EDITOR (Tauri 2 +    │
 │                              │  status · toggle · reload ·  │ React, sob demanda)  │
-│ thread principal:            │  pick (1 linha JSON cada)    │ perfis · atalhos ·   │
-│  • hook teclado (LL)         │                              │ timeline · gravador  │
+│ thread principal:            │  pick (1 linha JSON cada)    │ jogos · atalhos ·    │
+│  • hook teclado (LL)         │                              │ passos · gravador    │
 │  • hook mouse (LL)           │  ambos usam o crate `core`   └──────────┬───────────┘
 │                              │  (formato, validação, risco)           │ grava .toml
 │                              │ ◄── watcher da pasta profiles/ ◄───────┘
@@ -75,11 +75,26 @@ App para Windows que personaliza mouse e teclado **por jogo**, com perfis pronto
 | Crate `core` com formato, validação (`compile`), cálculo de risco e escrita do TOML | O editor valida com o **mesmo código** do motor: um perfil salvo nunca é rejeitado ao carregar |
 | O editor grava o `.toml` (arquivo temporário + rename) e o motor recarrega pelo watcher | Não precisa de um comando "aplicar perfil": o arquivo é a fonte única de verdade |
 | IPC por named pipe local (`PIPE_REJECT_REMOTE_CLIENTS`), uma linha JSON por pedido, uma thread por conexão | Simples, sem porta de rede aberta; uma captura demorada não trava o status |
-| "Capturar no jogo": cursor sobre o ponto + `Ctrl+Alt+F11` (Esc cancela), sem clique | O jogo não recebe clique nenhum, e clicar na barra de tarefas não conta como captura por engano |
+| "Fixar posição" (captura no jogo): cursor sobre o ponto + `Ctrl+Alt+F11` (Esc cancela), sem clique | O jogo não recebe clique nenhum, e clicar na barra de tarefas não conta como captura por engano |
 | Captura de teclas e botões feita no próprio WebView (`KeyboardEvent.code`, `MouseEvent.button` 0–4) | Não depende do motor; os laterais (3/4) têm a navegação "voltar/avançar" bloqueada |
 | CSP restrita e permissões mínimas (`core:default` + focar janela); nada é carregado da rede | Superfície de ataque mínima |
 | Instância única: abrir o editor de novo só traz a janela existente para a frente | O menu da bandeja pode ser usado à vontade |
 | O formato ganhou `notes` (texto livre) | Ao salvar pelo editor, os comentários `#` do arquivo se perdem; as notas guardam essa informação |
+
+#### Regras de interface (redesenho)
+
+A primeira versão mostrava tudo de uma vez (timeline, selos de risco, campos do TOML) e ficou complicada. A versão atual segue estas regras:
+
+| Regra | Como aparece |
+|---|---|
+| Revelação progressiva | A tela principal só lista os atalhos. Editar acontece num diálogo focado; opções raras ficam em "Avançado" |
+| Linguagem comum | "Quando eu apertar → O jogo recebe", "Só trocas simples". Nada de `remap`, `max_risk` ou "nível amarelo" |
+| Escolher em vez de digitar | O jogo vem da lista de janelas abertas (`list_windows`), e as teclas são capturadas apertando-as |
+| Uma ação principal por tela | "Novo atalho" na página do jogo, "Salvar" nos diálogos. Excluir fica à esquerda, em vermelho discreto, e sempre pede confirmação |
+| Risco só quando importa | O nível não aparece em cada linha, só o aviso *Bloqueado pelas regras* e um alerta no diálogo antes de salvar |
+| Mudança direta | O interruptor de um atalho salva na hora. Não existe "alterações não salvas" na tela principal |
+| Estados vazios que ensinam | Sem jogos: boas-vindas com um botão. Sem atalhos: uma sugestão de primeiro atalho |
+| Visual do sistema | Tema claro/escuro do Windows, Segoe UI Variable, uma cor de destaque e verde só para "em uso" |
 
 Consumo do editor: ~35 MB no processo mais o WebView2 (~300 MB de working set somado, contando várias vezes as páginas compartilhadas). Isso só vale enquanto a janela está aberta; o motor continua em ~7 MB.
 
@@ -88,7 +103,7 @@ Consumo do editor: ~35 MB no processo mais o WebView2 (~300 MB de working set so
 - `shift`, `ctrl` e `alt` significam a tecla **esquerda**. Use `rshift`, `rctrl` e `ralt` para a direita.
 - Uma tecla segurada com `down` dentro de uma sequência é solta no fim da sequência.
 - Salvar pelo editor reescreve o arquivo e **remove os comentários `#`**. Use o campo `notes`.
-- O gravador do editor só capta o que acontece na janela do editor. Cliques gravados não têm posição; use "Capturar no jogo" depois.
+- O gravador do editor só capta o que acontece na janela do editor. Cliques gravados não têm posição; use "Fixar posição" no passo depois.
 
 ## 4. Formato dos perfis (`profiles/*.toml`)
 
@@ -145,6 +160,6 @@ sequence = [                      # sequência → 🟡
 |---|---|---|
 | 1 | Motor no console: hooks, troca 1:1, sequências, perfil por processo, níveis de risco, tecla de emergência | **concluída** (testada em 2026-12-15) |
 | 2 | Recarregar perfis ao salvar o arquivo, ícone na bandeja, iniciar com o Windows, executável único | **concluída** (testada em 2026-12-15): .exe de 562 KB |
-| 3 | Interface Tauri + React: editor, gravador, timeline; comunicação por named pipe | **implementada**: IPC testado (todos os comandos); editor de 4,6 MB e motor de 716 KB; falta o teste manual do editor |
+| 3 | Interface Tauri + React: editor, gravador, comunicação por named pipe | **implementada**: IPC testado (todos os comandos); interface redesenhada (jogos, atalhos em frases, diálogos); editor de 4,8 MB e motor de 716 KB; falta o teste manual do editor |
 | 4 | Biblioteca de jogos com perfis prontos e notas de anti-cheat; importar e exportar | — |
 | 5 | (opcional) Descobrir o protocolo USB do Attack Shark X6 | — |

@@ -60,11 +60,13 @@ O motor roda só na bandeja do Windows. O log fica em `%LOCALAPPDATA%\custom-mac
 Clique no ícone para abrir o menu: abrir o editor, ligar/desligar macros, recarregar perfis, abrir a pasta de perfis, abrir o log, iniciar com o Windows e sair.
 
 ### Editor
-- **Perfis** na lateral, com o status do motor ao vivo (perfil ativo, ligado/desligado).
-- **Atalhos:** clique numa tecla para trocá-la e aperte a nova tecla ou botão do mouse (inclusive os laterais).
-- **Sequências:** linha do tempo proporcional, passos arrastáveis, gravador e "Capturar no jogo" para fixar a posição de um clique.
-- **Risco:** cada atalho mostra o nível (🟢 troca 1:1, 🟡 sequência) e avisa quando ele vai ser bloqueado no jogo.
-- **Salvar** (`Ctrl+S`) valida com o mesmo código do motor e grava o `.toml`. O motor recarrega sozinho.
+A interface fala em frases, não em campos técnicos, e mostra só o que importa em cada momento.
+- **Jogos** na lateral. Um ponto verde marca o jogo em uso agora. Embaixo fica o cartão do motor: ligar/desligar as macros, ou "Iniciar" se ele estiver parado.
+- **Adicionar jogo:** abra o jogo e escolha a janela dele na lista. Também dá para digitar o executável.
+- **Página do jogo:** cada atalho aparece numa linha, como `Lateral de trás → F`. O interruptor liga e desliga o atalho e salva na hora.
+- **Novo atalho / editar:** "Quando eu apertar" (aperte a tecla ou o botão) → "O jogo recebe": **Outra tecla** ou **Uma sequência**. Na sequência, cada passo tem uma linha ("Apertar E", "Esperar 120 ms", "Clicar em 50%, 40% da janela"). Os passos podem ser arrastados, gravados ou fixados numa posição do jogo.
+- **Regras do jogo** (em Configurações): "Só trocas simples" (recomendado) ou "Trocas e sequências". Um atalho que passa das regras aparece como *Bloqueado pelas regras* e o motor o ignora.
+- Tudo é validado com o mesmo código do motor antes de gravar o `.toml`. O motor recarrega sozinho.
 
 Os perfis também podem ser editados à mão: o motor e o editor percebem a mudança.
 

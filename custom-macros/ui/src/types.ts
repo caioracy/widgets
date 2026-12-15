@@ -64,6 +64,11 @@ export interface EngineStatus {
   profile_count: number;
 }
 
+export interface OpenWindow {
+  title: string;
+  process: string;
+}
+
 export interface PickResult {
   process: string | null;
   x: number;

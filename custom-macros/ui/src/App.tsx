@@ -1,266 +1,358 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { api, errorText } from "./api";
-import type { EngineStatus, PickResult, Profile, ProfileEntry, Validation } from "./types";
+import type { EngineStatus, Profile, ProfileEntry } from "./types";
 import { Sidebar } from "./components/Sidebar";
-import { ProfileEditor } from "./components/ProfileEditor";
-import { Modal } from "./components/common";
-
-const NEW_PROFILE: Profile = { name: "Novo perfil", processes: [], max_risk: "green", press_ms: 15, bind: [] };
+import { GamePage } from "./components/GamePage";
+import { AddGameDialog } from "./components/AddGameDialog";
+import { GameSettingsDialog } from "./components/GameSettingsDialog";
+import { ShortcutDialog } from "./components/ShortcutDialog";
+import { Dialog, PlusIcon } from "./components/ui";
 
 type Toast = { kind: "ok" | "error"; text: string };
-type Confirm = { title: string; text: string; confirm: string; danger?: boolean; action: () => void };
+type Confirm = { title: string; text: string; confirm: string; action: () => Promise<void> };
+type DialogState =
+  | { kind: "addGame" }
+  | { kind: "settings" }
+  | { kind: "shortcut"; index: number | null }
+  | { kind: "confirm"; confirm: Confirm }
+  | null;
 
 export default function App() {
-  const [entries, setEntries] = useState<ProfileEntry[]>([]);
+  const [entries, setEntries] = useState<ProfileEntry[] | null>(null);
   const [listError, setListError] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
-  const [isNew, setIsNew] = useState(false);
-  const [draft, setDraft] = useState<Profile | null>(null);
-  const [original, setOriginal] = useState("");
-  const [validation, setValidation] = useState<Validation | null>(null);
   const [status, setStatus] = useState<EngineStatus | null | undefined>(undefined);
-  const [saving, setSaving] = useState(false);
-  const [toast, setToast] = useState<Toast | null>(null);
-  const [confirm, setConfirm] = useState<Confirm | null>(null);
+  const [dialog, setDialog] = useState<DialogState>(null);
   const [picking, setPicking] = useState(false);
+  const [toast, setToast] = useState<Toast | null>(null);
 
-  const dirty = draft !== null && JSON.stringify(draft) !== original;
-  const dirtyRef = useRef(dirty);
-  dirtyRef.current = dirty;
-  const selectedRef = useRef(selected);
-  selectedRef.current = selected;
+  const dialogRef = useRef(dialog);
+  dialogRef.current = dialog;
 
   const notify = useCallback((kind: Toast["kind"], text: string) => {
     setToast({ kind, text });
     window.setTimeout(() => setToast((t) => (t?.text === text ? null : t)), 3500);
   }, []);
 
-  const openEntry = useCallback((e: ProfileEntry | undefined) => {
-    setIsNew(false);
-    setSelected(e?.file ?? null);
-    setDraft(e?.profile ? structuredClone(e.profile) : null);
-    setOriginal(e?.profile ? JSON.stringify(e.profile) : "");
+  /** Recarrega a lista do disco. `select` escolhe um arquivo; sem ele, mantém o atual. */
+  const refresh = useCallback(async (select?: string | null) => {
+    try {
+      const list = await api.list();
+      setEntries(list.entries);
+      setListError(null);
+      setSelected((cur) => {
+        const want = select === undefined ? cur : select;
+        return list.entries.some((e) => e.file === want) ? want : (list.entries[0]?.file ?? null);
+      });
+    } catch (e) {
+      setListError(errorText(e));
+      setEntries((cur) => cur ?? []);
+    }
   }, []);
-
-  /**
-   * Recarrega a lista. `select` abre um arquivo específico (`null` = o primeiro).
-   * Sem `select`, o perfil aberto acompanha a versão do disco se não tiver alterações.
-   */
-  const refreshList = useCallback(
-    async (select?: string | null) => {
-      try {
-        const list = await api.list();
-        setEntries(list.entries);
-        setListError(null);
-        if (select === undefined && dirtyRef.current) return;
-        const target = select === undefined ? selectedRef.current : select;
-        const entry = list.entries.find((e) => e.file === target) ?? list.entries[0];
-        openEntry(entry);
-      } catch (e) {
-        setListError(errorText(e));
-      }
-    },
-    [openEntry],
-  );
 
   // Carga inicial, status do motor a cada 1,5 s e recarga ao voltar para a janela.
   useEffect(() => {
-    refreshList();
+    refresh();
     const poll = () => api.status().then(setStatus).catch(() => setStatus(null));
     poll();
     const id = window.setInterval(poll, 1500);
-    const onFocus = () => !dirtyRef.current && refreshList();
+    const onFocus = () => dialogRef.current === null && refresh();
     window.addEventListener("focus", onFocus);
     return () => {
       window.clearInterval(id);
       window.removeEventListener("focus", onFocus);
     };
-  }, [refreshList]);
+  }, [refresh]);
 
-  // Valida com o mesmo código do motor a cada alteração (com um pequeno atraso).
-  useEffect(() => {
-    if (!draft) return setValidation(null);
-    const id = window.setTimeout(() => api.validate(draft).then(setValidation).catch(() => {}), 150);
-    return () => window.clearTimeout(id);
-  }, [draft]);
+  const entry = useMemo(() => entries?.find((e) => e.file === selected) ?? null, [entries, selected]);
+  const profile = entry?.profile ?? null;
 
-  const guard = (action: () => void) => {
-    if (!dirty) return action();
-    setConfirm({
-      title: "Descartar alterações?",
-      text: "Este perfil tem alterações não salvas.",
-      confirm: "Descartar",
-      danger: true,
-      action,
-    });
-  };
-
-  const save = useCallback(async () => {
-    if (!draft || !dirty || !validation?.ok) return;
-    setSaving(true);
-    try {
-      const file = await api.save(isNew ? null : selected, draft);
-      setIsNew(false);
-      await refreshList(file);
-      notify("ok", status ? "Salvo. O motor já está usando a nova versão." : "Salvo.");
-    } catch (e) {
-      notify("error", `Não foi possível salvar: ${errorText(e)}`);
-    } finally {
-      setSaving(false);
-    }
-  }, [draft, dirty, validation, isNew, selected, refreshList, notify, status]);
-
-  // Ctrl+S salva.
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.ctrlKey && e.key.toLowerCase() === "s") {
-        e.preventDefault();
-        save();
+  /** Valida com o mesmo código do motor e grava. Devolve a mensagem de erro ou `null`. */
+  const persist = useCallback(
+    async (p: Profile, file: string | null): Promise<string | null> => {
+      try {
+        const v = await api.validate(p);
+        if (!v.ok) return v.error ?? "Configuração inválida.";
+        const saved = await api.save(file, p);
+        await refresh(saved);
+        return null;
+      } catch (e) {
+        return errorText(e);
       }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [save]);
+    },
+    [refresh],
+  );
 
-  const pick = useCallback(async (): Promise<PickResult | null> => {
+  const saveProfile = useCallback(
+    async (p: Profile, okText?: string) => {
+      const err = await persist(p, selected);
+      if (err) notify("error", err);
+      else if (okText) notify("ok", okText);
+      return err;
+    },
+    [persist, selected, notify],
+  );
+
+  const pick = useCallback(async () => {
     setPicking(true);
     try {
       const r = await api.pick();
-      const win = getCurrentWindow();
-      await win.unminimize().catch(() => {});
-      await win.setFocus().catch(() => {});
-      return r;
+      return r ? { x: r.x, y: r.y } : null;
     } catch (e) {
       notify("error", errorText(e));
       return null;
     } finally {
       setPicking(false);
+      const win = getCurrentWindow();
+      await win.unminimize().catch(() => {});
+      await win.setFocus().catch(() => {});
     }
   }, [notify]);
 
-  const selectedEntry = useMemo(() => entries.find((e) => e.file === selected), [entries, selected]);
+  // Esc na janela do editor cancela a captura sem fechar o diálogo de baixo.
+  useEffect(() => {
+    if (!picking) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.stopImmediatePropagation();
+      api.cancelPick().catch(() => {});
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [picking]);
+
+  const close = useCallback(() => setDialog(null), []);
+
+  const confirmDeleteGame = () => {
+    if (!entry) return;
+    const name = entry.profile?.name ?? entry.file;
+    setDialog({
+      kind: "confirm",
+      confirm: {
+        title: `Excluir ${name}?`,
+        text: "Todos os atalhos deste jogo serão apagados. Isso não pode ser desfeito.",
+        confirm: "Excluir jogo",
+        action: async () => {
+          try {
+            await api.remove(entry.file);
+            await refresh(null);
+            notify("ok", `${name} foi excluído.`);
+          } catch (e) {
+            notify("error", errorText(e));
+          }
+        },
+      },
+    });
+  };
+
+  const confirmDeleteShortcut = (index: number) => {
+    if (!profile) return;
+    setDialog({
+      kind: "confirm",
+      confirm: {
+        title: "Excluir este atalho?",
+        text: "Ele deixa de funcionar imediatamente.",
+        confirm: "Excluir atalho",
+        action: async () => {
+          await saveProfile({ ...profile, bind: profile.bind.filter((_, i) => i !== index) }, "Atalho excluído.");
+        },
+      },
+    });
+  };
+
+  const allProcesses = useMemo(
+    () => (entries ?? []).flatMap((e) => e.profile?.processes ?? []).map((p) => p.toLowerCase()),
+    [entries],
+  );
 
   return (
     <div className="app">
       <Sidebar
-        entries={entries}
+        entries={entries ?? []}
         selected={selected}
-        draftIsNew={isNew}
-        draftName={isNew ? draft?.name ?? "" : ""}
-        dirty={dirty}
         status={status}
-        onSelect={(file) => guard(() => openEntry(entries.find((e) => e.file === file)))}
-        onNew={() =>
-          guard(() => {
-            setIsNew(true);
-            setDraft(structuredClone(NEW_PROFILE));
-            setOriginal("");
-          })
-        }
+        onSelect={setSelected}
+        onAddGame={() => setDialog({ kind: "addGame" })}
         onToggle={() => api.toggle().then(setStatus).catch((e) => notify("error", errorText(e)))}
         onStartEngine={() =>
           api
             .startEngine()
-            .then(() => notify("ok", "Motor iniciado."))
+            .then(() => window.setTimeout(() => api.status().then(setStatus).catch(() => {}), 600))
             .catch((e) => notify("error", errorText(e)))
         }
-        onOpenDir={() => api.openDir().catch((e) => notify("error", errorText(e)))}
       />
 
       <main className="main">
-        {listError && <div className="banner error">⚠ {listError}</div>}
-        {draft ? (
-          <ProfileEditor
-            profile={draft}
-            isNew={isNew}
-            validation={validation}
-            dirty={dirty}
-            saving={saving}
+        {listError && <div className="notice warn page-notice">Não foi possível ler a pasta de perfis: {listError}</div>}
+
+        {entries === null ? null : entries.length === 0 ? (
+          <Welcome onAdd={() => setDialog({ kind: "addGame" })} />
+        ) : profile ? (
+          <GamePage
+            profile={profile}
             status={status}
-            onChange={setDraft}
-            onSave={save}
-            onPick={pick}
-            onDiscard={() => openEntry(selectedEntry)}
-            onDelete={() =>
-              setConfirm({
-                title: `Excluir "${draft.name}"?`,
-                text: `O arquivo ${selected} será apagado da pasta de perfis.`,
-                confirm: "Excluir",
-                danger: true,
-                action: async () => {
-                  try {
-                    await api.remove(selected!);
-                    await refreshList(null);
-                    notify("ok", "Perfil excluído.");
-                  } catch (e) {
-                    notify("error", errorText(e));
-                  }
-                },
-              })
+            onOpenShortcut={(index) => setDialog({ kind: "shortcut", index })}
+            onToggleShortcut={(i, enabled) =>
+              saveProfile({ ...profile, bind: profile.bind.map((b, j) => (j === i ? { ...b, enabled } : b)) })
             }
+            onOpenSettings={() => setDialog({ kind: "settings" })}
+            onDelete={confirmDeleteGame}
+            onOpenFolder={() => api.openDir().catch((e) => notify("error", errorText(e)))}
           />
-        ) : selectedEntry?.error ? (
-          <div className="empty">
-            <h2>{selectedEntry.file}</h2>
-            <div className="banner error">⚠ Este arquivo não pôde ser lido: {selectedEntry.error}</div>
-            <p className="muted">Corrija o arquivo num editor de texto; a lista atualiza quando você voltar.</p>
-          </div>
-        ) : (
-          <div className="empty">
-            <h2>Nenhum perfil</h2>
-            <p className="muted">Crie um perfil para o seu jogo com "+ Novo".</p>
-          </div>
-        )}
-      </main>
-
-      {picking && (
-        <Modal
-          title="Aponte na janela do jogo"
-          footer={
-            <button type="button" className="btn" onClick={() => api.cancelPick().catch(() => {})}>
-              Cancelar
-            </button>
-          }
-        >
-          <ol className="pick-steps">
-            <li>Vá para o jogo (Alt+Tab).</li>
-            <li>Coloque o cursor sobre o ponto desejado, sem clicar.</li>
-            <li>
-              Aperte <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>F11</kbd>. <kbd>Esc</kbd> cancela.
-            </li>
-          </ol>
-          <p className="muted">O jogo não recebe nenhuma tecla nem clique durante a captura.</p>
-        </Modal>
-      )}
-
-      {confirm && (
-        <Modal
-          title={confirm.title}
-          onClose={() => setConfirm(null)}
-          footer={
-            <>
-              <button type="button" className="btn" onClick={() => setConfirm(null)}>
-                Cancelar
-              </button>
+        ) : entry ? (
+          <div className="page">
+            <header className="page-header">
+              <div className="page-heading">
+                <h1>{entry.file}</h1>
+                <p className="page-meta">Este arquivo não pôde ser lido</p>
+              </div>
+            </header>
+            <div className="notice warn">{entry.error}</div>
+            <p className="muted">
+              Corrija o arquivo num editor de texto e volte para esta janela; a lista se atualiza sozinha.
+            </p>
+            <div className="row-actions">
               <button
                 type="button"
-                className={`btn ${confirm.danger ? "danger-solid" : "primary"}`}
-                onClick={() => {
-                  setConfirm(null);
-                  confirm.action();
-                }}
+                className="button"
+                onClick={() => api.openDir().catch((e) => notify("error", errorText(e)))}
               >
-                {confirm.confirm}
+                Abrir pasta de perfis
               </button>
-            </>
-          }
-        >
-          <p>{confirm.text}</p>
-        </Modal>
+              <button type="button" className="button ghost danger" onClick={confirmDeleteGame}>
+                Excluir arquivo
+              </button>
+            </div>
+          </div>
+        ) : null}
+      </main>
+
+      {dialog?.kind === "addGame" && (
+        <AddGameDialog
+          existingProcesses={allProcesses}
+          onCreate={async (p) => {
+            const err = await persist(p, null);
+            if (!err) {
+              close();
+              notify("ok", `${p.name} adicionado.`);
+            }
+            return err;
+          }}
+          onClose={close}
+        />
       )}
 
-      {toast && <div className={`toast ${toast.kind}`}>{toast.text}</div>}
+      {dialog?.kind === "settings" && profile && (
+        <GameSettingsDialog
+          profile={profile}
+          onSave={async (p) => {
+            const err = await persist(p, selected);
+            if (!err) close();
+            return err;
+          }}
+          onDelete={confirmDeleteGame}
+          onClose={close}
+        />
+      )}
+
+      {dialog?.kind === "shortcut" && profile && (
+        <ShortcutDialog
+          profile={profile}
+          index={dialog.index}
+          onPick={status ? pick : null}
+          onSave={async (bind) => {
+            const binds =
+              dialog.index === null
+                ? [...profile.bind, bind]
+                : profile.bind.map((b, i) => (i === dialog.index ? bind : b));
+            const err = await persist({ ...profile, bind: binds }, selected);
+            if (!err) close();
+            return err;
+          }}
+          onDelete={() => dialog.index !== null && confirmDeleteShortcut(dialog.index)}
+          onClose={close}
+        />
+      )}
+
+      {dialog?.kind === "confirm" && <ConfirmDialog confirm={dialog.confirm} onClose={close} />}
+
+      {picking && (
+        <div className="backdrop top">
+          <div className="dialog sm" role="dialog" aria-modal="true" aria-label="Marcar posição">
+            <header className="dialog-header">
+              <h2>Marque a posição no jogo</h2>
+            </header>
+            <div className="dialog-body">
+              <ol className="pick-steps">
+                <li>Vá para o jogo (Alt+Tab).</li>
+                <li>Pare o cursor sobre o ponto desejado, sem clicar.</li>
+                <li>
+                  Aperte <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>F11</kbd>.
+                </li>
+              </ol>
+              <p className="muted small">O jogo não recebe nada enquanto isso. Esc cancela.</p>
+            </div>
+            <footer className="dialog-footer">
+              <button type="button" className="button" onClick={() => api.cancelPick().catch(() => {})}>
+                Cancelar
+              </button>
+            </footer>
+          </div>
+        </div>
+      )}
+
+      {toast && (
+        <div className={`toast ${toast.kind}`} role="status">
+          {toast.text}
+        </div>
+      )}
     </div>
+  );
+}
+
+function Welcome({ onAdd }: { onAdd: () => void }) {
+  return (
+    <div className="welcome">
+      <h1>Atalhos para os seus jogos</h1>
+      <p>
+        Escolha um jogo e diga o que cada botão deve fazer. Os atalhos só funcionam com o jogo em primeiro plano e
+        respeitam as regras que você definir para ele.
+      </p>
+      <button type="button" className="button primary large" onClick={onAdd}>
+        <PlusIcon /> Adicionar meu primeiro jogo
+      </button>
+    </div>
+  );
+}
+
+function ConfirmDialog({ confirm, onClose }: { confirm: Confirm; onClose: () => void }) {
+  const [busy, setBusy] = useState(false);
+  return (
+    <Dialog
+      size="sm"
+      title={confirm.title}
+      description={confirm.text}
+      onClose={onClose}
+      footer={
+        <>
+          <button type="button" className="button ghost" onClick={onClose}>
+            Cancelar
+          </button>
+          <button
+            type="button"
+            className="button danger"
+            disabled={busy}
+            onClick={async () => {
+              setBusy(true);
+              await confirm.action();
+              onClose();
+            }}
+          >
+            {confirm.confirm}
+          </button>
+        </>
+      }
+    />
   );
 }
