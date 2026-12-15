@@ -4,7 +4,7 @@ Monitor leve de CPU, GPU, RAM e temperaturas que fica na bandeja do Windows.
 
 - **Ícone:** mostra um número (por padrão, a temperatura da CPU). Fica amarelo a partir de 70 °C ou 70% de uso, e vermelho a partir de 85 °C ou 90%.
 - **Passar o mouse:** resumo de CPU, GPU, RAM e VRAM.
-- **Clique esquerdo:** painel com uso, temperaturas e gráfico dos últimos 60 segundos.
+- **Clique esquerdo:** painel com uso, temperaturas (com a mínima e a máxima desde que o app abriu) e gráfico dos últimos 60 segundos.
 - **Clique direito:** escolher o número do ícone, o intervalo de atualização, iniciar com o Windows e sair.
 
 Consumo medido: ~38 MB no Gerenciador de Tarefas e ~0,1% de CPU, atualizando a cada 2 s.

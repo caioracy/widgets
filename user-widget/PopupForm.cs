@@ -10,6 +10,8 @@ namespace PcMonitor;
 internal sealed class PopupForm : Form
 {
     private const int W = 312, Pad = 12, HeaderH = 28, CardH = 110, Gap = 8, FooterH = 22;
+    private const int MinMaxH = 14;           // extra row under the temperature on the CPU and GPU cards
+    private const int TempCardH = CardH + MinMaxH;
 
     private readonly Sampler _sampler;
     private readonly bool _cpuTempHint;
@@ -105,7 +107,7 @@ internal sealed class PopupForm : Form
         return bmp;
     }
 
-    private int TotalHeight() => Pad + HeaderH + 3 * CardH + 2 * Gap + FooterH + Pad - 4;
+    private int TotalHeight() => Pad + HeaderH + 2 * TempCardH + CardH + 2 * Gap + FooterH + Pad - 4;
 
     protected override void OnDpiChanged(DpiChangedEventArgs e)
     {
@@ -181,9 +183,10 @@ internal sealed class PopupForm : Form
         string cpuDetail = snap.CpuTemp == null
             ? (_cpuTempHint ? "Temperatura: precisa de admin + PawnIO" : "Temperatura indisponível")
             : snap.CpuPower is float cp ? $"Potência {cp:0} W" : "";
-        DrawCard(g, new Rectangle(x, y, w, Px(CardH)), "CPU", snap.CpuName, Theme.Cpu,
-            Pct(snap.CpuLoad), Temp(snap.CpuTemp), Theme.ForTemp(snap.CpuTemp), cpuDetail, _sampler.CpuLoad);
-        y += Px(CardH + Gap);
+        DrawCard(g, new Rectangle(x, y, w, Px(TempCardH)), "CPU", snap.CpuName, Theme.Cpu,
+            Pct(snap.CpuLoad), Temp(snap.CpuTemp), Theme.ForTemp(snap.CpuTemp), cpuDetail, _sampler.CpuLoad,
+            range: _sampler.CpuTempRange);
+        y += Px(TempCardH + Gap);
 
         // GPU
         var gpuParts = new List<string>();
@@ -191,9 +194,10 @@ internal sealed class PopupForm : Form
         if (snap.GpuPower is float gp) gpuParts.Add($"{gp:0} W");
         if (snap.VramUsedMb is float vu && snap.VramTotalMb is float vt && vt > 0)
             gpuParts.Add(string.Format(Br, "VRAM {0:0.0} / {1:0} GB", vu / 1024, vt / 1024));
-        DrawCard(g, new Rectangle(x, y, w, Px(CardH)), "GPU", snap.GpuName, Theme.Gpu,
-            Pct(snap.GpuLoad), Temp(snap.GpuTemp), Theme.ForTemp(snap.GpuTemp), string.Join("  ·  ", gpuParts), _sampler.GpuLoad);
-        y += Px(CardH + Gap);
+        DrawCard(g, new Rectangle(x, y, w, Px(TempCardH)), "GPU", snap.GpuName, Theme.Gpu,
+            Pct(snap.GpuLoad), Temp(snap.GpuTemp), Theme.ForTemp(snap.GpuTemp), string.Join("  ·  ", gpuParts), _sampler.GpuLoad,
+            range: _sampler.GpuTempRange);
+        y += Px(TempCardH + Gap);
 
         // RAM
         DrawCard(g, new Rectangle(x, y, w, Px(CardH)), "Memória", "", Theme.Ram,
@@ -208,8 +212,12 @@ internal sealed class PopupForm : Form
     }
 
     private void DrawCard(Graphics g, Rectangle r, string title, string subtitle, Color accent,
-        string big, string right, Color rightColor, string detail, Series history, bool rightIsSmall = false)
+        string big, string right, Color rightColor, string detail, Series history, bool rightIsSmall = false,
+        MinMax? range = null)
     {
+        // Cards with a min/max row are taller: everything below the big numbers moves down.
+        int extra = range != null ? Px(MinMaxH) : 0;
+
         using (var path = Theme.RoundRect(r, Px(8)))
         using (var b = new SolidBrush(Theme.Card))
             g.FillPath(b, path);
@@ -233,13 +241,19 @@ internal sealed class PopupForm : Form
         DrawText(g, big, _fBig, Theme.Text, new Rectangle(ix, by, iw / 2, Px(34)), TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
         DrawText(g, right, rightIsSmall ? _fMid : _fBig, rightColor, new Rectangle(ix + iw / 2, by, iw - iw / 2, Px(34)), TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
 
+        // Lowest and highest temperature since the app started, small, under the current one.
+        if (range is { Min: float min, Max: float max })
+            DrawText(g, $"mín: {min:0}°   máx: {max:0}°", _fSmall, Theme.TextDim,
+                new Rectangle(ix + iw / 2, r.Y + Px(61), iw - iw / 2, Px(MinMaxH)),
+                TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+
         // Sparkline (last 60 samples of load, 0–100 %)
-        var spark = new Rectangle(ix, r.Y + Px(66), iw, Px(22));
+        var spark = new Rectangle(ix, r.Y + Px(66) + extra, iw, Px(22));
         DrawSparkline(g, spark, history, accent);
 
         // Detail line
         if (detail.Length > 0)
-            DrawText(g, detail, _fSmall, Theme.TextDim, new Rectangle(ix, r.Y + Px(90), iw, Px(16)),
+            DrawText(g, detail, _fSmall, Theme.TextDim, new Rectangle(ix, r.Y + Px(90) + extra, iw, Px(16)),
                 TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
     }
 

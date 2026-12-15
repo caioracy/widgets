@@ -42,6 +42,20 @@ internal sealed class Series(int capacity)
     public float this[int i] => _data[(_head - _count + i + _data.Length) % _data.Length];
 }
 
+/// <summary>Lowest and highest value seen since the app started. In memory only.</summary>
+internal sealed class MinMax
+{
+    public float? Min { get; private set; }
+    public float? Max { get; private set; }
+
+    public void Add(float? value)
+    {
+        if (value is not float v) return;
+        if (Min is not float min || v < min) Min = v;
+        if (Max is not float max || v > max) Max = v;
+    }
+}
+
 /// <summary>Wraps LibreHardwareMonitor: opens only CPU + GPU, picks the main GPU and reads the few sensors we need.</summary>
 internal sealed class HardwareReader : IDisposable
 {
@@ -162,6 +176,8 @@ internal sealed class Sampler : IDisposable
     public Series RamLoad { get; } = new(HistoryLength);
     public Series CpuTemp { get; } = new(HistoryLength);
     public Series GpuTemp { get; } = new(HistoryLength);
+    public MinMax CpuTempRange { get; } = new();
+    public MinMax GpuTempRange { get; } = new();
 
     public Sampler(HardwareReader reader, int intervalMs)
     {
@@ -201,6 +217,8 @@ internal sealed class Sampler : IDisposable
         RamLoad.Add(s.RamLoad);
         CpuTemp.Add(s.CpuTemp);
         GpuTemp.Add(s.GpuTemp);
+        CpuTempRange.Add(s.CpuTemp);
+        GpuTempRange.Add(s.GpuTemp);
         Updated?.Invoke(s);
     }
 
