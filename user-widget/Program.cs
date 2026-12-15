@@ -55,7 +55,11 @@ internal static class Program
             return 0;
         }
 
-        using var mutex =new Mutex(true, @"Local\PcMonitor.SingleInstance", out bool first);
+        // Installer: PcMonitor.exe --startup on|off  → creates or removes the logon task (same one as the menu).
+        if (args.Length > 1 && args[0] == "--startup")
+            return (args[1] == "on" ? Startup.Enable() : Startup.Disable()) ? 0 : 1;
+
+        using var mutex = new Mutex(true, @"Local\PcMonitor.SingleInstance", out bool first);
         if (!first)
         {
             // When restarting as admin, the old instance is still shutting down: wait for it.

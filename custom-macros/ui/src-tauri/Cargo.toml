@@ -1,0 +1,21 @@
+[package]
+name = "custom-macros-ui"
+version = "0.1.0"
+description = "Editor de perfis do custom-macros"
+edition = "2024"
+publish = false
+
+[lib]
+# O sufixo `_lib` evita conflito de nome com o binário no Windows (cargo#8519).
+name = "custom_macros_ui_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+macro-core = { path = "../../core" }
+tauri = { version = "2", features = [] }
+tauri-plugin-single-instance = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

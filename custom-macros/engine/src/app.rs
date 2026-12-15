@@ -28,11 +28,14 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     WNDCLASSEXW, WS_OVERLAPPED,
 };
 
+use macro_core::input::Input;
+use macro_core::ipc::EngineStatus;
+
 use crate::autostart;
 use crate::executor::Command;
 use crate::foreground;
 use crate::hooks;
-use crate::input::Input;
+use crate::ipc;
 use crate::profile::{Action, LoadReport, Profile};
 use crate::tray::{Tray, TrayState};
 use crate::util::wide;
@@ -41,6 +44,8 @@ use crate::watcher;
 pub const WM_APP_TRAY: u32 = WM_APP + 1;
 pub const WM_APP_REFRESH: u32 = WM_APP + 2;
 pub const WM_APP_RELOADED: u32 = WM_APP + 3;
+pub const WM_APP_TOGGLE: u32 = WM_APP + 4;
+pub const WM_APP_RELOAD_REQUEST: u32 = WM_APP + 5;
 
 const NIN_SELECT: u32 = 0x400;
 const NIN_KEYSELECT: u32 = 0x401;
@@ -52,6 +57,10 @@ const ID_OPEN_PROFILES: usize = 4;
 const ID_OPEN_LOG: usize = 5;
 const ID_AUTOSTART: usize = 6;
 const ID_EXIT: usize = 7;
+const ID_EDITOR: usize = 8;
+
+/// Executável do editor, procurado na mesma pasta do motor.
+const EDITOR_EXE: &str = "custom-macros-ui.exe";
 
 static MAIN_HWND: AtomicIsize = AtomicIsize::new(0);
 static TASKBAR_CREATED: AtomicU32 = AtomicU32::new(0);
@@ -158,6 +167,8 @@ pub fn run(cfg: Config) -> Result<(), String> {
             });
         }
         watcher::spawn(dir, reload_tx);
+        with_state(publish_status);
+        ipc::spawn();
 
         let mut msg: MSG = unsafe { zeroed() };
         while unsafe { GetMessageW(&mut msg, null_mut(), 0, 0) } > 0 {
@@ -236,6 +247,14 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
             apply_reload();
             0
         }
+        WM_APP_TOGGLE => {
+            toggle_enabled();
+            0
+        }
+        WM_APP_RELOAD_REQUEST => {
+            request_reload();
+            0
+        }
         m if m != 0 && m == TASKBAR_CREATED.load(Ordering::SeqCst) => {
             // O Explorer reiniciou: o ícone precisa ser recriado.
             with_tray(|t| t.add());
@@ -243,6 +262,18 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
         }
         _ => DefWindowProcW(hwnd, msg, wparam, lparam),
     }
+}
+
+/// Atualiza o estado que o IPC entrega ao editor.
+fn publish_status(s: &mut App) {
+    ipc::publish(EngineStatus {
+        version: env!("CARGO_PKG_VERSION").to_string(),
+        enabled: s.enabled.load(Ordering::SeqCst),
+        active_profile: s.active.map(|i| s.profiles[i].name.clone()),
+        foreground: s.last_process.clone(),
+        profiles_dir: s.dir.display().to_string(),
+        profile_count: s.profiles.len(),
+    });
 }
 
 // ---------- Bandeja ----------
@@ -291,6 +322,7 @@ fn show_menu(hwnd: HWND) {
         };
         add(MF_STRING | MF_GRAYED, ID_STATUS, &status_text);
         add(MF_SEPARATOR, 0, "");
+        add(MF_STRING, ID_EDITOR, "Abrir editor");
         add(MF_STRING | check(st.enabled), ID_TOGGLE, "Macros ativas\tCtrl+Alt+F12");
         add(MF_STRING, ID_RELOAD, "Recarregar perfis");
         add(MF_STRING, ID_OPEN_PROFILES, "Abrir pasta de perfis");
@@ -318,6 +350,7 @@ fn show_menu(hwnd: HWND) {
     };
 
     match cmd {
+        ID_EDITOR => launch_editor(),
         ID_TOGGLE => toggle_enabled(),
         ID_RELOAD => request_reload(),
         ID_OPEN_PROFILES => {
@@ -344,6 +377,23 @@ fn show_menu(hwnd: HWND) {
         }
         ID_EXIT => unsafe { PostQuitMessage(0) },
         _ => {}
+    }
+}
+
+fn launch_editor() {
+    let exe = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|d| d.join(EDITOR_EXE)))
+        .filter(|p| p.is_file());
+    match exe.map(|p| std::process::Command::new(p).spawn()) {
+        Some(Ok(_)) => log!("Editor aberto"),
+        Some(Err(e)) => log!("Não consegui abrir o editor: {e}"),
+        None => {
+            log!("Editor não encontrado ao lado do motor ({EDITOR_EXE})");
+            with_tray(|t| {
+                t.balloon("Editor não encontrado", "Compile o editor (ver README) na mesma pasta do motor.", true)
+            });
+        }
     }
 }
 
@@ -382,6 +432,7 @@ fn apply_reload() {
             s.profiles.len(),
             s.active.map(|i| s.profiles[i].name.as_str()).unwrap_or("nenhum")
         );
+        publish_status(s);
         Some(report.errors)
     })
     .flatten();
@@ -444,18 +495,30 @@ pub fn handle_input(input: Input, down: bool) -> bool {
     .unwrap_or(false)
 }
 
+/// Liga/desliga as macros. `from_hotkey`: veio do Ctrl+Alt+F12 (o F12 solto deve ser engolido).
+pub fn toggle_enabled_hotkey() {
+    toggle(true);
+}
+
 pub fn toggle_enabled() {
+    toggle(false);
+}
+
+fn toggle(from_hotkey: bool) {
     with_state(|s| {
         let now_enabled = !s.enabled.load(Ordering::SeqCst);
         s.enabled.store(now_enabled, Ordering::SeqCst);
-        // O F12 do atalho não deve chegar ao jogo quando for solto.
-        s.swallowed.insert(Input::Key(VK_F12));
+        if from_hotkey {
+            // O F12 do atalho não deve chegar ao jogo quando for solto.
+            s.swallowed.insert(Input::Key(VK_F12));
+        }
         if now_enabled {
             log!("Macros LIGADAS");
         } else {
             let _ = s.tx.send(Command::ReleaseAll);
             log!("Macros DESLIGADAS (emergência)");
         }
+        publish_status(s);
     });
     post(WM_APP_REFRESH);
 }
@@ -475,15 +538,16 @@ pub fn on_foreground(hwnd: HWND) {
             .as_deref()
             .and_then(|n| s.profiles.iter().position(|p| p.matches(n)));
         s.last_process = name;
-        if new_active == s.active {
-            return false;
+        let changed = new_active != s.active;
+        if changed {
+            s.active = new_active;
+            match new_active {
+                Some(i) => log!("Perfil ativo: {}", s.profiles[i].name),
+                None => log!("Sem perfil para este programa: macros inativas"),
+            }
         }
-        s.active = new_active;
-        match new_active {
-            Some(i) => log!("Perfil ativo: {}", s.profiles[i].name),
-            None => log!("Sem perfil para este programa: macros inativas"),
-        }
-        true
+        publish_status(s);
+        changed
     });
     if changed == Some(true) {
         post(WM_APP_REFRESH);

@@ -7,7 +7,9 @@ use std::ptr::{null, null_mut};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::Accessibility::{SetWinEventHook, UnhookWinEvent, HWINEVENTHOOK};
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_CONTROL, VK_F12, VK_MENU};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+    GetAsyncKeyState, VK_CONTROL, VK_ESCAPE, VK_F11, VK_F12, VK_MENU,
+};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, SetWindowsHookExW, UnhookWindowsHookEx, EVENT_SYSTEM_FOREGROUND, HC_ACTION,
     HHOOK, KBDLLHOOKSTRUCT, MSLLHOOKSTRUCT, WH_KEYBOARD_LL, WH_MOUSE_LL, WINEVENT_OUTOFCONTEXT,
@@ -15,9 +17,11 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SYSKEYDOWN, WM_SYSKEYUP, WM_XBUTTONDOWN, WM_XBUTTONUP,
 };
 
+use macro_core::input::{Input, MouseButton};
+
 use crate::app;
 use crate::executor::INJECTED_TAG;
-use crate::input::{Input, MouseButton};
+use crate::picker;
 
 /// Hooks instalados; removidos ao sair de escopo.
 pub struct Hooks {
@@ -73,8 +77,22 @@ unsafe extern "system" fn keyboard_proc(code: i32, wparam: WPARAM, lparam: LPARA
             let down = msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN;
             let up = msg == WM_KEYUP || msg == WM_SYSKEYUP;
             let vk = info.vkCode as u16;
+            // Captura de posição pedida pelo editor (Ctrl+Alt+F11 confirma, Esc cancela).
+            if picker::is_active() && down {
+                if vk == VK_F11 && is_held(VK_CONTROL) && is_held(VK_MENU) {
+                    picker::pick_at_cursor(vk);
+                    return 1;
+                }
+                if vk == VK_ESCAPE {
+                    picker::cancel_by_user(vk);
+                    return 1;
+                }
+            }
+            if up && picker::take_swallow(vk) {
+                return 1;
+            }
             if down && vk == VK_F12 && is_held(VK_CONTROL) && is_held(VK_MENU) {
-                app::toggle_enabled();
+                app::toggle_enabled_hotkey();
                 return 1;
             }
             if (down || up) && app::handle_input(Input::Key(vk), down) {

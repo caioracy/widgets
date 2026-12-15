@@ -1,6 +1,6 @@
 [workspace]
-resolver = "2"
-members = ["engine"]
+resolver = "3"
+members = ["core", "engine", "ui/src-tauri"]
 
 [profile.release]
 opt-level = 3
@@ -8,3 +8,9 @@ lto = true
 codegen-units = 1
 strip = true
 panic = "abort"
+
+# Programas auxiliares do build (build scripts): iguais aos do debug. Sem isso, o
+# antivírus deste PC (Kaspersky) bloqueava os build scripts "strippados" do Tauri.
+[profile.release.build-override]
+strip = false
+debug = true

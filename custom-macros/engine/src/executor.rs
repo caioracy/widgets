@@ -21,7 +21,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
 };
 
-use crate::input::{Input, MouseButton};
+use macro_core::input::{Input, MouseButton};
 use crate::profile::Step;
 
 /// Marca colocada em `dwExtraInfo` de todo input gerado pelo motor ('MCRO'),

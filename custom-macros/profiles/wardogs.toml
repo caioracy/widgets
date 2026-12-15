@@ -12,6 +12,9 @@ name = "Wardogs"
 processes = ["wardogsclient-win64-shipping.exe"]
 max_risk = "green"
 anticheat = "Comportamental (ML/IA) da Bulkhead"
+notes = """Guias de jogadores relatam que qualquer coisa que clique pelo jogador conta como suspeita; por isso só macros verdes (troca 1:1).
+Só permitir sequências depois de confirmar no Discord oficial que a macro de menu é aceita. A macro de construção com timing NÃO entra aqui.
+Executável confirmado em 2026-12-15 pela linha "Foco:" do log."""
 
 [[bind]]
 note = "Exemplo verde: lateral de trás = tecla de interação"

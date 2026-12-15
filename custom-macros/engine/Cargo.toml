@@ -6,8 +6,8 @@ description = "Motor de macros por jogo: hooks de entrada, perfis e execução c
 publish = false
 
 [dependencies]
-serde = { version = "1", features = ["derive"] }
-toml = "0.8"
+macro-core = { path = "../core" }
+serde_json = "1"
 
 [dependencies.windows-sys]
 version = "0.59"
@@ -17,7 +17,9 @@ features = [
     "Win32_Security",
     "Win32_Storage_FileSystem",
     "Win32_System_Console",
+    "Win32_System_IO",
     "Win32_System_LibraryLoader",
+    "Win32_System_Pipes",
     "Win32_System_Registry",
     "Win32_System_Threading",
     "Win32_UI_Accessibility",

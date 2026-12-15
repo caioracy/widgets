@@ -25,6 +25,25 @@ O script:
 
 Para remover, rode `uninstall.ps1`.
 
+## Gerar instalador para outras pessoas
+
+```
+powershell -ExecutionPolicy Bypass -File build-installer.ps1
+```
+
+Gera `dist\PcMonitor-Setup-<versão>.exe` (~37 MB), um instalador comum que:
+- já traz o .NET embutido (quem instala não precisa de mais nada);
+- instala o driver PawnIO, se ainda não estiver instalado;
+- instala em `C:\Program Files\PcMonitor`, com atalho no Menu Iniciar;
+- cria a tarefa de inicialização (opção marcada por padrão);
+- aparece em "Aplicativos instalados" para desinstalar.
+
+Precisa do Inno Setup 6: `winget install --id JRSoftware.InnoSetup -e --scope user`.
+Para lançar uma nova versão, aumente `<Version>` no `PcMonitor.csproj`.
+
+O instalador não é assinado, então o Windows mostra o aviso do SmartScreen: é só clicar em
+**Mais informações → Executar assim mesmo**.
+
 ## Por que admin + PawnIO?
 
 A temperatura do Ryzen só pode ser lida por um driver de kernel. O app usa a
@@ -38,6 +57,7 @@ Sem admin ou sem o PawnIO, todo o resto continua funcionando: o uso da CPU, a GP
 ```
 PcMonitor.exe --dump sensores.txt      # lista todos os sensores detectados
 PcMonitor.exe --preview painel.png     # desenha o painel numa imagem
+PcMonitor.exe --startup on|off         # liga/desliga a tarefa de inicialização (usado pelo instalador)
 ```
 
 As configurações ficam em `%APPDATA%\PcMonitor\settings.json`.

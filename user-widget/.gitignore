@@ -3,3 +3,4 @@ obj/
 publish/
 *.user
 sensors.txt
+dist/
