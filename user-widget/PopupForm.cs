@@ -180,9 +180,13 @@ internal sealed class PopupForm : Form
         }
 
         // CPU
+        var cpuParts = new List<string>();
+        if (snap.CpuPower is float cp) cpuParts.Add($"Potência {cp:0} W");
+        if (snap.CpuClockMin is float cmin && snap.CpuClockMax is float cmax)
+            cpuParts.Add(Math.Round(cmin) == Math.Round(cmax) ? Mhz(cmax) : string.Format(Br, "{0:N0}–{1}", cmin, Mhz(cmax)));
         string cpuDetail = snap.CpuTemp == null
             ? (_cpuTempHint ? "Temperatura: precisa de admin + PawnIO" : "Temperatura indisponível")
-            : snap.CpuPower is float cp ? $"Potência {cp:0} W" : "";
+            : string.Join("  ·  ", cpuParts);
         DrawCard(g, new Rectangle(x, y, w, Px(TempCardH)), "CPU", snap.CpuName, Theme.Cpu,
             Pct(snap.CpuLoad), Temp(snap.CpuTemp), Theme.ForTemp(snap.CpuTemp), cpuDetail, _sampler.CpuLoad,
             range: _sampler.CpuTempRange);
@@ -196,14 +200,15 @@ internal sealed class PopupForm : Form
             gpuParts.Add(string.Format(Br, "VRAM {0:0.0} / {1:0} GB", vu / 1024, vt / 1024));
         DrawCard(g, new Rectangle(x, y, w, Px(TempCardH)), "GPU", snap.GpuName, Theme.Gpu,
             Pct(snap.GpuLoad), Temp(snap.GpuTemp), Theme.ForTemp(snap.GpuTemp), string.Join("  ·  ", gpuParts), _sampler.GpuLoad,
-            range: _sampler.GpuTempRange);
+            range: _sampler.GpuTempRange, titleRight: snap.GpuClock is float gc ? Mhz(gc) : "");
         y += Px(TempCardH + Gap);
 
         // RAM
         DrawCard(g, new Rectangle(x, y, w, Px(CardH)), "Memória", "", Theme.Ram,
             Pct(snap.RamLoad), string.Format(Br, "{0:0.0} GB", snap.RamUsedGb), Theme.Text,
             string.Format(Br, "Em uso {0:0.0} GB de {1:0.0} GB", snap.RamUsedGb, snap.RamTotalGb), _sampler.RamLoad,
-            rightIsSmall: true);
+            rightIsSmall: true,
+            titleRight: snap.RamSpeed is int mts ? (snap.RamType is { } rt ? $"{rt}  ·  " : "") + $"{mts} MT/s" : "");
         y += Px(CardH);
 
         // Footer
@@ -213,7 +218,7 @@ internal sealed class PopupForm : Form
 
     private void DrawCard(Graphics g, Rectangle r, string title, string subtitle, Color accent,
         string big, string right, Color rightColor, string detail, Series history, bool rightIsSmall = false,
-        MinMax? range = null)
+        MinMax? range = null, string titleRight = "")
     {
         // Cards with a min/max row are taller: everything below the big numbers moves down.
         int extra = range != null ? Px(MinMaxH) : 0;
@@ -231,9 +236,18 @@ internal sealed class PopupForm : Form
         var titleRect = new Rectangle(ix + Px(14), ty, iw - Px(14), Px(18));
         DrawText(g, title, _fTitle, Theme.Text, titleRect, TextFormatFlags.Left | TextFormatFlags.VerticalCenter);
         int tw = TextRenderer.MeasureText(g, title, _fTitle, Size.Empty, TextFormatFlags.NoPadding).Width;
+
+        // Optional small text at the right end of the title row (clock, RAM speed); the model name gives way to it.
+        int rw = 0;
+        if (titleRight.Length > 0)
+        {
+            rw = TextRenderer.MeasureText(g, titleRight, _fSmall, Size.Empty, TextFormatFlags.NoPadding).Width + Px(10);
+            DrawText(g, titleRight, _fSmall, Theme.TextDim, new Rectangle(ix, ty, iw, Px(18)),
+                TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+        }
         if (subtitle.Length > 0)
             DrawText(g, subtitle, _fSmall, Theme.TextDim,
-                new Rectangle(titleRect.X + tw + Px(8), ty, titleRect.Width - tw - Px(8), Px(18)),
+                new Rectangle(titleRect.X + tw + Px(8), ty, titleRect.Width - tw - Px(8) - rw, Px(18)),
                 TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
 
         // Big numbers
@@ -300,4 +314,5 @@ internal sealed class PopupForm : Form
 
     private static string Pct(float? v) => v is float f ? $"{f:0}%" : "—";
     private static string Temp(float? v) => v is float f ? $"{f:0}°C" : "—";
+    private static string Mhz(float v) => string.Format(Br, "{0:N0} MHz", v);
 }

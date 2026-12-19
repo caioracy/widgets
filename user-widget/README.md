@@ -4,7 +4,7 @@ Monitor leve de CPU, GPU, RAM e temperaturas que fica na bandeja do Windows.
 
 - **Ícone:** mostra um número (por padrão, a temperatura da CPU). Fica amarelo a partir de 70 °C ou 70% de uso, e vermelho a partir de 85 °C ou 90%.
 - **Passar o mouse:** resumo de CPU, GPU, RAM e VRAM.
-- **Clique esquerdo:** painel com uso, temperaturas (com a mínima e a máxima desde que o app abriu) e gráfico dos últimos 60 segundos.
+- **Clique esquerdo:** painel com uso, temperaturas (com a mínima e a máxima desde que o app abriu) e gráfico dos últimos 60 segundos. Mostra também o clock dos núcleos da CPU (do mais lento ao mais rápido), o clock da GPU e o tipo e a velocidade da RAM em MT/s.
 - **Clique direito:** escolher o número do ícone, o intervalo de atualização, iniciar com o Windows e sair.
 
 Consumo medido: ~38 MB no Gerenciador de Tarefas e ~0,1% de CPU, atualizando a cada 2 s.
@@ -50,7 +50,7 @@ A temperatura do Ryzen só pode ser lida por um driver de kernel. O app usa a
 [LibreHardwareMonitorLib](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor), que usa o
 [PawnIO](https://pawnio.eu/). O PawnIO substitui o antigo WinRing0, que o Windows Defender bloqueia.
 
-Sem admin ou sem o PawnIO, todo o resto continua funcionando: o uso da CPU, a GPU (temperatura, hot spot, potência e VRAM) e a RAM. A temperatura da CPU aparece como "—", e o ícone mostra o uso da CPU no lugar dela.
+Sem admin ou sem o PawnIO, todo o resto continua funcionando: o uso da CPU, a GPU (temperatura, hot spot, potência e VRAM) e a RAM. A temperatura da CPU aparece como "—", e o ícone mostra o uso da CPU no lugar dela. O clock dos núcleos da CPU também precisa de admin + PawnIO.
 
 ## Diagnóstico
 

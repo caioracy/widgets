@@ -9,15 +9,20 @@ internal sealed record Snapshot(
     float? CpuLoad,
     float? CpuTemp,
     float? CpuPower,
+    float? CpuClockMin,   // slowest and fastest core right now, MHz
+    float? CpuClockMax,
     string GpuName,
     float? GpuLoad,
     float? GpuTemp,
     float? GpuHotSpot,
     float? GpuPower,
+    float? GpuClock,      // MHz
     float? VramUsedMb,
     float? VramTotalMb,
     double RamUsedGb,
-    double RamTotalGb)
+    double RamTotalGb,
+    string? RamType,      // "DDR5"; fixed, read once from SMBIOS
+    int? RamSpeed)        // configured MT/s; fixed, read once from SMBIOS
 {
     public float RamLoad => RamTotalGb > 0 ? (float)(RamUsedGb / RamTotalGb * 100) : 0;
 }
@@ -77,7 +82,26 @@ internal sealed class HardwareReader : IDisposable
                 .OrderByDescending(h => { h.Update(); return Find(h, SensorType.SmallData, "GPU Memory Total", "D3D Dedicated Memory Total") ?? 0; })
                 .FirstOrDefault()
             ?? _computer.Hardware.FirstOrDefault(h => h.HardwareType == HardwareType.GpuIntel);
+
+        // RAM speed doesn't change while running: read it once from the SMBIOS table the library already parsed.
+        try
+        {
+            var stick = _computer.SMBios.MemoryDevices
+                .Where(m => m.ConfiguredSpeed > 0)
+                .OrderByDescending(m => m.ConfiguredSpeed)
+                .FirstOrDefault();
+            if (stick != null)
+            {
+                _ramSpeed = stick.ConfiguredSpeed;
+                _ramType = stick.Type.ToString().ToUpperInvariant();
+                if (!_ramType.StartsWith("DDR") && !_ramType.StartsWith("LPDDR")) _ramType = null;
+            }
+        }
+        catch { /* no SMBIOS: just don't show it */ }
     }
+
+    private readonly int? _ramSpeed;
+    private readonly string? _ramType;
 
     public Snapshot Read()
     {
@@ -86,6 +110,7 @@ internal sealed class HardwareReader : IDisposable
 
         var (ramUsed, ramTotal) = Native.GetMemory();
         const double GB = 1024d * 1024 * 1024;
+        var (clockMin, clockMax) = CoreClocks(_cpu);
 
         return new Snapshot(
             CpuName: Clean(_cpu?.Name) ?? "CPU",
@@ -93,18 +118,41 @@ internal sealed class HardwareReader : IDisposable
             // Without the PawnIO driver (or admin) the library reports these as 0 rather than null.
             CpuTemp: Positive(Find(_cpu, SensorType.Temperature, "Core (Tctl/Tdie)", "CPU Package", "Core (Tctl)", "Core (Tdie)", "Core Max", "Core Average")),
             CpuPower: Positive(Find(_cpu, SensorType.Power, "Package", "CPU Package")),
+            CpuClockMin: clockMin,
+            CpuClockMax: clockMax,
             GpuName: Clean(_gpu?.Name) ?? "GPU",
             GpuLoad: Find(_gpu, SensorType.Load, "GPU Core", "D3D 3D"),
             GpuTemp: Positive(Find(_gpu, SensorType.Temperature, "GPU Core")),
             GpuHotSpot: Positive(Find(_gpu, SensorType.Temperature, "GPU Hot Spot")),
             GpuPower: Positive(Find(_gpu, SensorType.Power, "GPU Package", "GPU Power", "GPU Core")),
+            GpuClock: Positive(Find(_gpu, SensorType.Clock, "GPU Core")),
             VramUsedMb: Find(_gpu, SensorType.SmallData, "GPU Memory Used", "D3D Dedicated Memory Used"),
             VramTotalMb: Find(_gpu, SensorType.SmallData, "GPU Memory Total", "D3D Dedicated Memory Total"),
             RamUsedGb: ramUsed / GB,
-            RamTotalGb: ramTotal / GB);
+            RamTotalGb: ramTotal / GB,
+            RamType: _ramType,
+            RamSpeed: _ramSpeed);
     }
 
     private static float? Positive(float? v) => v > 0 ? v : null;
+
+    /// <summary>
+    /// Slowest and fastest core clock. Uses the per-core "Core #n" sensors (also "P-Core #n"/"E-Core #n" on Intel),
+    /// not the "Effective" ones, which drop near zero whenever a core sleeps. Needs admin + PawnIO, like the temperature.
+    /// </summary>
+    private static (float? min, float? max) CoreClocks(IHardware? cpu)
+    {
+        if (cpu == null) return (null, null);
+        float min = float.MaxValue, max = 0;
+        foreach (var s in AllSensors(cpu))
+        {
+            if (s.SensorType != SensorType.Clock || s.Value is not float v || float.IsNaN(v) || v <= 0) continue;
+            if (!s.Name.Contains("Core #", StringComparison.OrdinalIgnoreCase) || s.Name.Contains("Effective", StringComparison.OrdinalIgnoreCase)) continue;
+            min = Math.Min(min, v);
+            max = Math.Max(max, v);
+        }
+        return max > 0 ? (min, max) : (null, null);
+    }
 
     private static void UpdateTree(IHardware? hw)
     {
@@ -150,6 +198,14 @@ internal sealed class HardwareReader : IDisposable
             foreach (var s in AllSensors(hw))
                 sb.AppendLine($"    {s.SensorType,-12} {s.Name,-32} {s.Value?.ToString("0.##") ?? "-"}");
         }
+        sb.AppendLine("[SMBIOS memory]");
+        try
+        {
+            foreach (var m in _computer.SMBios.MemoryDevices)
+                sb.AppendLine($"    {m.DeviceLocator,-12} {m.Type,-8} {m.Size,6} MB  speed {m.Speed}  configured {m.ConfiguredSpeed} MT/s  {m.ManufacturerName} {m.PartNumber}");
+        }
+        catch (Exception e) { sb.AppendLine("    " + e.Message); }
+        sb.AppendLine($"    -> shown as: {_ramType ?? "-"} {_ramSpeed?.ToString() ?? "-"} MT/s");
         return sb.ToString();
     }
 
