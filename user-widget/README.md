@@ -33,6 +33,7 @@ powershell -ExecutionPolicy Bypass -File build-installer.ps1
 
 Gera `dist\PcMonitor-Setup-<versão>.exe` (~37 MB), um instalador comum que:
 - já traz o .NET embutido (quem instala não precisa de mais nada);
+- remove a versão anterior, se houver (a do instalador ou a do `install.ps1`), mantendo as configurações;
 - instala o driver PawnIO, se ainda não estiver instalado;
 - instala em `C:\Program Files\PcMonitor`, com atalho no Menu Iniciar;
 - cria a tarefa de inicialização (opção marcada por padrão);

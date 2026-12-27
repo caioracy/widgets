@@ -24,7 +24,7 @@ PrivilegesRequired=admin
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0
-; O app é fechado em PrepareToInstall, então não precisa do aviso de "fechar aplicativos".
+; O app é fechado (e a versão anterior, removida) em PrepareToInstall, então não precisa do aviso de "fechar aplicativos".
 CloseApplications=no
 ; As configurações ficam no AppData de quem instalou; o desinstalador apaga essa pasta.
 UsedUserAreasWarning=no
@@ -65,12 +65,87 @@ begin
   Result := not RegKeyExists(HKLM, 'SYSTEM\CurrentControlSet\Services\PawnIO');
 end;
 
-// Fecha o app aberto (numa atualização) para poder substituir o .exe.
+// Desinstalador da versão já instalada ('' se não houver). A chave usa o mesmo AppId do [Setup].
+function PreviousUninstaller: String;
+begin
+  Result := '';
+  RegQueryStringValue(HKA, 'Software\Microsoft\Windows\CurrentVersion\Uninstall\' +
+    '{#StringChange(SetupSetting("AppId"), "{{", "{")}_is1', 'UninstallString', Result);
+  Result := RemoveQuotes(Result);
+end;
+
+// Roda o desinstalador da versão anterior em silêncio e espera ele terminar.
+// Ele apaga as configurações do usuário, então elas são guardadas antes e devolvidas depois.
+function UninstallPrevious(Uninstaller: String): Boolean;
+var
+  Code, I: Integer;
+  Settings, Backup: String;
+  HasSettings: Boolean;
+begin
+  Settings := ExpandConstant('{userappdata}\PcMonitor\settings.json');
+  Backup := ExpandConstant('{tmp}\settings.json');
+  HasSettings := FileExists(Settings);
+  if HasSettings and not CopyFile(Settings, Backup, False) then
+  begin
+    Log('Não foi possível guardar as configurações.');
+    Result := False;
+    Exit;
+  end;
+
+  Code := -1;
+  Result := Exec(Uninstaller, '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART', '', SW_HIDE, ewWaitUntilTerminated, Code)
+    and (Code = 0);
+
+  // O desinstalador continua numa cópia temporária: só acabou quando o arquivo original some.
+  I := 0;
+  while Result and FileExists(Uninstaller) and (I < 60) do
+  begin
+    Sleep(500);
+    I := I + 1;
+  end;
+  Result := Result and not FileExists(Uninstaller);
+  Log(Format('Desinstalação da versão anterior: código %d, ok %d', [Code, Ord(Result)]));
+
+  if HasSettings then
+  begin
+    ForceDirectories(ExtractFileDir(Settings));
+    if not CopyFile(Backup, Settings, False) then
+      Log('Não foi possível devolver as configurações.');
+  end;
+end;
+
+// Antes de instalar: fecha o app e remove a versão anterior, para ficar só uma no computador.
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   Code: Integer;
+  Uninstaller, OldExe: String;
 begin
+  Result := '';
   Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM PcMonitor.exe', '', SW_HIDE, ewWaitUntilTerminated, Code);
   Sleep(500);
-  Result := '';
+
+  // 1. Versão instalada por este instalador.
+  Uninstaller := PreviousUninstaller;
+  if (Uninstaller <> '') and FileExists(Uninstaller) then
+    if not UninstallPrevious(Uninstaller) then
+    begin
+      Result := 'Não foi possível desinstalar a versão anterior do PC Monitor. ' +
+        'Remova-a em Configurações > Aplicativos instalados e rode este instalador de novo.';
+      Exit;
+    end;
+
+  // 2. Versão copiada pelo install.ps1, que não tem desinstalador.
+  OldExe := ExpandConstant('{autopf}\PcMonitor\PcMonitor.exe');
+  if FileExists(OldExe) then
+  begin
+    Log('Removendo a versão instalada pelo install.ps1.');
+    Exec(ExpandConstant('{sys}\schtasks.exe'), '/Delete /TN PcMonitor /F', '', SW_HIDE, ewWaitUntilTerminated, Code);
+    if not DeleteFile(OldExe) then
+    begin
+      Result := 'Não foi possível remover a versão anterior do PC Monitor em ' + OldExe + '. ' +
+        'Feche o app e rode este instalador de novo.';
+      Exit;
+    end;
+    RemoveDir(ExtractFileDir(OldExe));
+  end;
 end;
